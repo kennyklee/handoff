@@ -129,7 +129,7 @@ wss.on('connection', (ws) => {
         }
         session.cdpClient = await CDP(cdpOptions);
         await session.cdpClient.Page.enable();
-        await session.cdpClient.Input.enable();
+        // Input domain doesn't need enable()
         console.log(`[${sessionId}] CDP connected to ${session.cdpHost}:${session.cdpPort}`);
       } catch (e) {
         console.error(`[${sessionId}] CDP connection failed:`, e.message);
