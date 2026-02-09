@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Handoff — Solve</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #1a1a2e;
+      color: #fff;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Header bar */
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      background: #16213e;
+      border-bottom: 1px solid #0f3460;
+    }
+    .header .status {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+    }
+    .header .status .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #ffd700;
+    }
+    .header .status .dot.connected { background: #00ff88; }
+    .header .status .dot.solved { background: #00ff88; }
+    .header .message {
+      font-size: 13px;
+      color: #a0a0b0;
+      max-width: 60%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* Browser view */
+    .browser-view {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #0a0a1a;
+    }
+    .browser-view img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      cursor: crosshair;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
+    .browser-view .loading {
+      text-align: center;
+      color: #666;
+    }
+    .browser-view .loading .spinner {
+      width: 40px;
+      height: 40px;
+      border: 3px solid #333;
+      border-top-color: #ffd700;
+      border-radius: 50%;
+      animation: spin 1s linear infinite;
+      margin: 0 auto 16px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Click indicator */
+    .click-indicator {
+      position: absolute;
+      width: 30px;
+      height: 30px;
+      border: 2px solid #ffd700;
+      border-radius: 50%;
+      pointer-events: none;
+      animation: clickPulse 0.5s ease-out forwards;
+    }
+    @keyframes clickPulse {
+      0% { transform: translate(-50%, -50%) scale(0.5); opacity: 1; }
+      100% { transform: translate(-50%, -50%) scale(1.5); opacity: 0; }
+    }
+
+    /* Footer with Done button + keyboard */
+    .footer {
+      padding: 12px 16px;
+      background: #16213e;
+      border-top: 1px solid #0f3460;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .footer input {
+      flex: 1;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px solid #0f3460;
+      background: #1a1a2e;
+      color: #fff;
+      font-size: 16px;
+      outline: none;
+    }
+    .footer input:focus {
+      border-color: #ffd700;
+    }
+    .footer .btn-done {
+      padding: 10px 20px;
+      border-radius: 8px;
+      border: none;
+      background: #00ff88;
+      color: #000;
+      font-weight: 600;
+      font-size: 14px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .footer .btn-done:active {
+      transform: scale(0.95);
+    }
+
+    /* Solved overlay */
+    .solved-overlay {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(0, 255, 136, 0.15);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+    }
+    .solved-overlay .card {
+      background: #16213e;
+      border: 2px solid #00ff88;
+      border-radius: 16px;
+      padding: 32px 40px;
+      text-align: center;
+    }
+    .solved-overlay .card .check {
+      font-size: 48px;
+      margin-bottom: 12px;
+    }
+    .solved-overlay .card h2 {
+      color: #00ff88;
+      margin-bottom: 8px;
+    }
+    .solved-overlay .card p {
+      color: #a0a0b0;
+      font-size: 14px;
+    }
+
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <!-- Header -->
+  <div class="header">
+    <div class="status">
+      <div class="dot" id="statusDot"></div>
+      <span id="statusText">Connecting...</span>
+    </div>
+    <div class="message" id="sessionMessage"></div>
+  </div>
+
+  <!-- Browser view -->
+  <div class="browser-view" id="browserView">
+    <div class="loading" id="loadingView">
+      <div class="spinner"></div>
+      <div>Connecting to agent's browser...</div>
+    </div>
+    <img id="screenshot" class="hidden" alt="Browser view">
+  </div>
+
+  <!-- Footer -->
+  <div class="footer">
+    <input type="text" id="keyInput" placeholder="Type here..." autocomplete="off" autocapitalize="off">
+    <button class="btn-done" id="doneBtn">✅ Done</button>
+  </div>
+
+  <!-- Solved overlay -->
+  <div class="solved-overlay hidden" id="solvedOverlay">
+    <div class="card">
+      <div class="check">✅</div>
+      <h2>Solved!</h2>
+      <p>Agent is resuming. You can close this page.</p>
+    </div>
+  </div>
+
+  <script>
+    const sessionId = window.location.pathname.split('/solve/')[1];
+    const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${wsProtocol}//${window.location.host}`;
+
+    const screenshot = document.getElementById('screenshot');
+    const loadingView = document.getElementById('loadingView');
+    const browserView = document.getElementById('browserView');
+    const statusDot = document.getElementById('statusDot');
+    const statusText = document.getElementById('statusText');
+    const sessionMessage = document.getElementById('sessionMessage');
+    const keyInput = document.getElementById('keyInput');
+    const doneBtn = document.getElementById('doneBtn');
+    const solvedOverlay = document.getElementById('solvedOverlay');
+
+    let ws;
+    let imgNaturalWidth = 0;
+    let imgNaturalHeight = 0;
+
+    function connect() {
+      ws = new WebSocket(wsUrl);
+
+      ws.onopen = () => {
+        ws.send(JSON.stringify({ type: 'join_session', sessionId }));
+        statusText.textContent = 'Connected';
+        statusDot.classList.add('connected');
+      };
+
+      ws.onmessage = (event) => {
+        const msg = JSON.parse(event.data);
+
+        if (msg.type === 'screenshot') {
+          screenshot.src = `data:image/jpeg;base64,${msg.data}`;
+          screenshot.classList.remove('hidden');
+          loadingView.classList.add('hidden');
+          
+          // Track natural dimensions for coordinate mapping
+          screenshot.onload = () => {
+            imgNaturalWidth = screenshot.naturalWidth;
+            imgNaturalHeight = screenshot.naturalHeight;
+          };
+        }
+
+        else if (msg.type === 'session_info') {
+          sessionMessage.textContent = msg.message;
+        }
+
+        else if (msg.type === 'session_ended') {
+          solvedOverlay.classList.remove('hidden');
+        }
+
+        else if (msg.type === 'error') {
+          statusText.textContent = msg.error;
+          statusDot.style.background = '#ff4444';
+        }
+      };
+
+      ws.onclose = () => {
+        statusText.textContent = 'Disconnected';
+        statusDot.classList.remove('connected');
+        // Reconnect after 2s
+        setTimeout(connect, 2000);
+      };
+    }
+
+    // Map click coordinates from displayed image to actual page coordinates
+    function mapCoordinates(clientX, clientY) {
+      const rect = screenshot.getBoundingClientRect();
+      const scaleX = imgNaturalWidth / rect.width;
+      const scaleY = imgNaturalHeight / rect.height;
+      
+      return {
+        x: Math.round((clientX - rect.left) * scaleX),
+        y: Math.round((clientY - rect.top) * scaleY),
+      };
+    }
+
+    // Show click indicator
+    function showClickIndicator(clientX, clientY) {
+      const indicator = document.createElement('div');
+      indicator.className = 'click-indicator';
+      indicator.style.left = clientX + 'px';
+      indicator.style.top = clientY + 'px';
+      browserView.appendChild(indicator);
+      setTimeout(() => indicator.remove(), 500);
+    }
+
+    // Mouse/touch click on screenshot
+    screenshot.addEventListener('click', (e) => {
+      e.preventDefault();
+      const { x, y } = mapCoordinates(e.clientX, e.clientY);
+      showClickIndicator(e.clientX, e.clientY);
+      
+      if (ws?.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'mouse_event', action: 'click', x, y, button: 'left' }));
+      }
+    });
+
+    // Touch support for mobile
+    screenshot.addEventListener('touchend', (e) => {
+      e.preventDefault();
+      const touch = e.changedTouches[0];
+      const { x, y } = mapCoordinates(touch.clientX, touch.clientY);
+      showClickIndicator(touch.clientX, touch.clientY);
+
+      if (ws?.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'mouse_event', action: 'click', x, y, button: 'left' }));
+      }
+    });
+
+    // Keyboard input
+    keyInput.addEventListener('keydown', (e) => {
+      if (ws?.readyState !== WebSocket.OPEN) return;
+
+      if (e.key === 'Enter') {
+        ws.send(JSON.stringify({ type: 'key_event', key: 'Enter', code: 'Enter', keyCode: 13 }));
+        e.preventDefault();
+        return;
+      }
+      if (e.key === 'Tab') {
+        ws.send(JSON.stringify({ type: 'key_event', key: 'Tab', code: 'Tab', keyCode: 9 }));
+        e.preventDefault();
+        return;
+      }
+      if (e.key === 'Backspace') {
+        ws.send(JSON.stringify({ type: 'key_event', key: 'Backspace', code: 'Backspace', keyCode: 8 }));
+        return;
+      }
+      if (e.key === 'Escape') {
+        ws.send(JSON.stringify({ type: 'key_event', key: 'Escape', code: 'Escape', keyCode: 27 }));
+        return;
+      }
+    });
+
+    keyInput.addEventListener('input', (e) => {
+      if (ws?.readyState !== WebSocket.OPEN) return;
+      
+      const data = e.data;
+      if (data) {
+        // Send each character
+        for (const char of data) {
+          ws.send(JSON.stringify({ type: 'key_event', key: char, text: char }));
+        }
+      }
+      // Clear input after sending
+      setTimeout(() => { keyInput.value = ''; }, 0);
+    });
+
+    // Done button
+    doneBtn.addEventListener('click', () => {
+      if (ws?.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'done' }));
+      }
+      solvedOverlay.classList.remove('hidden');
+    });
+
+    // Scroll relay
+    browserView.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      if (ws?.readyState === WebSocket.OPEN) {
+        const { x, y } = mapCoordinates(e.clientX, e.clientY);
+        ws.send(JSON.stringify({ type: 'scroll_event', x, y, deltaX: e.deltaX, deltaY: e.deltaY }));
+      }
+    }, { passive: false });
+
+    // Start connection
+    connect();
+  </script>
+</body>
+</html>
