@@ -1,0 +1,29 @@
+{
+  "name": "handoff",
+  "version": "1.0.0",
+  "description": "**Human-in-the-loop for AI browser agents.**",
+  "main": "index.js",
+  "directories": {
+    "test": "test"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kennyklee/handoff.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/kennyklee/handoff/issues"
+  },
+  "homepage": "https://github.com/kennyklee/handoff#readme",
+  "dependencies": {
+    "express": "^5.2.1",
+    "node-fetch": "^2.7.0",
+    "puppeteer-core": "^24.37.2",
+    "ws": "^8.19.0"
+  }
+}

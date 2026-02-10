@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, maximum-scale=1.0, viewport-fit=cover">
+<title>Handoff</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; touch-action: manipulation; }
+
+body {
+  background: #111;
+  color: #fff;
+  font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+  overflow: hidden;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* --- Toolbar --- */
+#toolbar {
+  display: flex;
+  align-items: center;
+  padding: 8px 12px;
+  background: #1a1a1a;
+  border-bottom: 1px solid #333;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.status {
+  width: 10px; height: 10px;
+  border-radius: 50%;
+  background: #f44;
+  flex-shrink: 0;
+}
+.status.connected { background: #4f4; }
+.title { font-size: 14px; font-weight: 600; }
+.url {
+  font-size: 12px;
+  color: #888;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+
+/* --- Viewport --- */
+#viewport {
+  flex: 1;
+  position: relative;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+}
+#screen {
+  display: block;
+  width: 100%;
+}
+
+/* --- Input bar --- */
+#input-bar {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 8px;
+  padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  background: #1a1a1a;
+  border-top: 1px solid #333;
+  gap: 6px;
+  flex-shrink: 0;
+}
+#input-bar .row { display: flex; width: 100%; gap: 6px; }
+
+#text-input {
+  flex: 1;
+  background: #333;
+  border: 1px solid #555;
+  border-radius: 8px;
+  color: #fff;
+  padding: 8px 12px;
+  font-size: 16px;
+  outline: none;
+}
+#send-btn {
+  background: #2563eb;
+  border: none;
+  border-radius: 8px;
+  color: #fff;
+  padding: 8px 16px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.key-btn {
+  background: #333;
+  border: 1px solid #555;
+  border-radius: 6px;
+  color: #fff;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+/* --- Loading --- */
+#loading {
+  position: absolute;
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+}
+.spinner {
+  width: 40px; height: 40px;
+  border: 3px solid #333;
+  border-top-color: #2563eb;
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+  margin: 0 auto 12px;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* --- Toast --- */
+.toast {
+  position: fixed;
+  top: 50px; left: 50%;
+  transform: translateX(-50%);
+  background: rgba(37,99,235,0.9);
+  color: #fff;
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-size: 14px;
+  z-index: 9999;
+  pointer-events: none;
+  transition: opacity 0.3s;
+}
+</style>
+</head>
+<body>
+
+<div id="toolbar">
+  <div class="status" id="status-dot"></div>
+  <div class="title">🤝 Handoff</div>
+  <div class="url" id="page-url">Connecting...</div>
+</div>
+
+<div id="viewport">
+  <div id="loading">
+    <div class="spinner"></div>
+    <div>Connecting to agent's browser...</div>
+  </div>
+  <canvas id="screen" style="display:none"></canvas>
+</div>
+
+<div id="input-bar">
+  <div class="row">
+    <input type="text" id="text-input" placeholder="Type here..." autocomplete="off" autocorrect="off" autocapitalize="off">
+    <button id="send-btn">Send</button>
+  </div>
+  <div class="row">
+    <button class="key-btn" data-key="Enter">⏎ Enter</button>
+    <button class="key-btn" data-key="Tab">⇥ Tab</button>
+    <button class="key-btn" data-key="Backspace">⌫ Del</button>
+    <button class="key-btn" data-key="Escape">Esc</button>
+  </div>
+</div>
+
+<script>
+const screen = document.getElementById('screen');
+const ctx = screen.getContext('2d');
+const loading = document.getElementById('loading');
+const statusDot = document.getElementById('status-dot');
+const pageUrl = document.getElementById('page-url');
+const textInput = document.getElementById('text-input');
+const sendBtn = document.getElementById('send-btn');
+
+let ws, connected = false;
+let pageWidth = 1280, pageHeight = 720;
+const frameImg = new Image();
+
+// --- WebSocket ---
+function connect() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(`${proto}://${location.host}`);
+
+  ws.onopen = () => {
+    connected = true;
+    statusDot.classList.add('connected');
+    pageUrl.textContent = 'Connected';
+    ws.send(JSON.stringify({
+      type: 'viewport',
+      width: window.innerWidth,
+      height: window.innerHeight - 100,
+    }));
+  };
+
+  ws.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    if (msg.type === 'frame') {
+      frameImg.src = 'data:image/jpeg;base64,' + msg.data;
+      pageWidth = msg.width;
+      pageHeight = msg.height;
+    }
+  };
+
+  ws.onclose = () => {
+    connected = false;
+    statusDot.classList.remove('connected');
+    pageUrl.textContent = 'Reconnecting...';
+    setTimeout(connect, 2000);
+  };
+
+  ws.onerror = () => ws.close();
+}
+
+frameImg.onload = () => {
+  screen.width = frameImg.naturalWidth;
+  screen.height = frameImg.naturalHeight;
+  ctx.drawImage(frameImg, 0, 0);
+  screen.style.display = 'block';
+  loading.style.display = 'none';
+};
+
+// --- Coordinate mapping ---
+function getPageCoords(e) {
+  const rect = screen.getBoundingClientRect();
+  const src = e.touches ? (e.touches[0] || e.changedTouches[0]) : e;
+  return {
+    x: Math.round((src.clientX - rect.left) * (pageWidth / rect.width)),
+    y: Math.round((src.clientY - rect.top) * (pageHeight / rect.height)),
+    cx: src.clientX,
+    cy: src.clientY,
+  };
+}
+
+// --- Touch handling ---
+// Sends mousedown immediately on touch, mouseup on release.
+// Short taps (<300ms) also send a click for compatibility.
+let touch = null;
+
+screen.addEventListener('touchstart', (e) => {
+  if (!connected) return;
+  e.preventDefault();
+  const c = getPageCoords(e);
+  touch = { x: c.x, y: c.y, cx: c.cx, cy: c.cy, t: Date.now() };
+  ws.send(JSON.stringify({ type: 'mousedown', x: c.x, y: c.y }));
+  touch.dot = showDot(c.cx, c.cy, 'rgba(235,99,37,0.7)');
+}, { passive: false });
+
+screen.addEventListener('touchend', (e) => {
+  if (!connected || !touch) return;
+  e.preventDefault();
+  const dur = Date.now() - touch.t;
+  // Use original DOWN coords (prevents drift)
+  ws.send(JSON.stringify({ type: 'mouseup', x: touch.x, y: touch.y }));
+  if (touch.dot) touch.dot.remove();
+  if (dur < 300) {
+    ws.send(JSON.stringify({ type: 'click', x: touch.x, y: touch.y }));
+    toast(`Tap (${dur}ms)`);
+  } else {
+    toast(`Hold (${dur}ms)`);
+  }
+  touch = null;
+}, { passive: false });
+
+screen.addEventListener('touchcancel', () => {
+  // Ignore cancel — keeps hold alive through frame updates
+}, { passive: false });
+
+// Desktop fallback
+screen.addEventListener('click', (e) => {
+  if (!connected || e.sourceCapabilities?.firesTouchEvents) return;
+  const c = getPageCoords(e);
+  ws.send(JSON.stringify({ type: 'click', x: c.x, y: c.y }));
+  toast(`Click (${c.x}, ${c.y})`);
+  const dot = showDot(c.cx, c.cy);
+  setTimeout(() => dot.remove(), 300);
+});
+
+// --- Text input ---
+sendBtn.addEventListener('click', () => {
+  if (!connected || !textInput.value) return;
+  const text = textInput.value;
+  ws.send(JSON.stringify({ type: 'type', text }));
+  textInput.value = '';
+  toast(`Sent: "${text}"`);
+});
+
+textInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); sendBtn.click(); }
+});
+
+// Key buttons
+document.querySelectorAll('.key-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    if (!connected) return;
+    ws.send(JSON.stringify({ type: 'key', key: btn.dataset.key }));
+    toast(`Key: ${btn.dataset.key}`);
+  });
+});
+
+// --- Helpers ---
+function showDot(cx, cy, color = 'rgba(37,99,235,0.6)') {
+  const d = document.createElement('div');
+  d.style.cssText = `position:fixed;left:${cx-8}px;top:${cy-8}px;width:16px;height:16px;background:${color};border-radius:50%;pointer-events:none;z-index:999;`;
+  document.body.appendChild(d);
+  return d;
+}
+
+function toast(msg) {
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 300); }, 1200);
+}
+
+connect();
+</script>
+</body>
+</html>
