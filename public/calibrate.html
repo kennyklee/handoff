@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Handoff Calibration</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  background: #1a1a2e;
+  color: #fff;
+  font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+  height: 100vh;
+  overflow: hidden;
+  cursor: crosshair;
+  user-select: none;
+}
+#info {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(0,0,0,0.8);
+  padding: 10px 20px;
+  border-radius: 10px;
+  font-size: 16px;
+  text-align: center;
+  z-index: 10;
+}
+#info .round { color: #4fc3f7; font-weight: bold; }
+#target {
+  position: absolute;
+  width: 50px;
+  height: 50px;
+  border: 3px solid #ff4444;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 5;
+}
+#target::before, #target::after {
+  content: '';
+  position: absolute;
+  background: #ff4444;
+}
+#target::before {
+  width: 2px; height: 50px;
+  left: 50%; top: 0;
+  transform: translateX(-50%);
+}
+#target::after {
+  width: 50px; height: 2px;
+  top: 50%; left: 0;
+  transform: translateY(-50%);
+}
+/* Number label on target */
+#target-label {
+  position: absolute;
+  top: -22px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 14px;
+  font-weight: bold;
+  color: #ff4444;
+  pointer-events: none;
+  z-index: 6;
+}
+.click-mark {
+  position: absolute;
+  width: 14px; height: 14px;
+  background: #4caf50;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 4;
+}
+.click-mark.bad { background: #ff9800; }
+.click-mark.terrible { background: #f44336; }
+/* Line from target to click */
+.offset-line {
+  position: absolute;
+  pointer-events: none;
+  z-index: 3;
+  transform-origin: 0 0;
+  height: 2px;
+  background: rgba(255,255,255,0.4);
+}
+#results {
+  position: fixed;
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  background: rgba(0,0,0,0.95);
+  padding: 30px;
+  border-radius: 16px;
+  border: 2px solid #4fc3f7;
+  font-size: 15px;
+  line-height: 1.8;
+  z-index: 20;
+  display: none;
+  max-width: 90vw;
+  max-height: 80vh;
+  overflow-y: auto;
+  text-align: left;
+}
+#results h2 { color: #4fc3f7; margin-bottom: 12px; text-align: center; }
+#results .offset { color: #4caf50; font-size: 20px; font-weight: bold; }
+#log-panel {
+  position: fixed;
+  bottom: 4px;
+  right: 4px;
+  background: rgba(0,0,0,0.6);
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-family: monospace;
+  color: #666;
+  z-index: 10;
+  max-height: 40px;
+  max-width: 300px;
+  overflow: hidden;
+  pointer-events: none;
+}
+#waiting-msg {
+  position: fixed;
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 24px;
+  color: #666;
+  z-index: 2;
+}
+</style>
+</head>
+<body>
+
+<div id="info">
+  <span>Tap the <span style="color:#ff4444">red crosshair</span> — Round <span class="round" id="round-num">1</span>/10</span>
+</div>
+
+<div id="target"><div id="target-label"></div></div>
+<div id="results"></div>
+<div id="log-panel">Waiting for clicks...</div>
+<div id="waiting-msg"></div>
+
+<script>
+const ROUNDS = 10;
+const MARGIN = 150;
+const target = document.getElementById('target');
+const targetLabel = document.getElementById('target-label');
+const roundNum = document.getElementById('round-num');
+const resultsDiv = document.getElementById('results');
+const logPanel = document.getElementById('log-panel');
+
+let round = 0;
+let data = [];
+let targetX, targetY;
+let waiting = true;
+let allClicks = []; // every click, even misses
+
+function getTargetPositions() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const m = MARGIN;
+  return [
+    { x: Math.round(w * 0.5), y: Math.round(h * 0.5) },   // 1: center
+    { x: m, y: m },                                          // 2: top-left
+    { x: w - m, y: m },                                      // 3: top-right
+    { x: m, y: h - m },                                      // 4: bottom-left
+    { x: w - m, y: h - m },                                  // 5: bottom-right
+    { x: Math.round(w * 0.5), y: m },                        // 6: top-center
+    { x: Math.round(w * 0.5), y: h - m },                    // 7: bottom-center
+    { x: m, y: Math.round(h * 0.5) },                        // 8: mid-left
+    { x: w - m, y: Math.round(h * 0.5) },                    // 9: mid-right
+    { x: Math.round(w * 0.25), y: Math.round(h * 0.75) },   // 10: lower-left quadrant
+  ];
+}
+
+const positions = getTargetPositions();
+
+function log(msg) {
+  const line = document.createElement('div');
+  line.textContent = msg;
+  logPanel.appendChild(line);
+  logPanel.scrollTop = logPanel.scrollHeight;
+}
+
+function showTarget() {
+  if (round >= ROUNDS) {
+    showResults();
+    return;
+  }
+  const pos = positions[round];
+  targetX = pos.x;
+  targetY = pos.y;
+  target.style.left = targetX + 'px';
+  target.style.top = targetY + 'px';
+  target.style.display = 'block';
+  targetLabel.textContent = '#' + (round + 1);
+  roundNum.textContent = round + 1;
+  waiting = true;
+  log(`Round ${round + 1}: target at (${targetX}, ${targetY})`);
+}
+
+// Draw line between target and click
+function drawLine(x1, y1, x2, y2) {
+  const dx = x2 - x1, dy = y2 - y1;
+  const len = Math.sqrt(dx*dx + dy*dy);
+  const angle = Math.atan2(dy, dx) * 180 / Math.PI;
+  const line = document.createElement('div');
+  line.className = 'offset-line';
+  line.style.left = x1 + 'px';
+  line.style.top = y1 + 'px';
+  line.style.width = len + 'px';
+  line.style.transform = `rotate(${angle}deg)`;
+  document.body.appendChild(line);
+}
+
+// Listen for ALL clicks and mousedowns
+document.addEventListener('mousedown', (e) => {
+  const clickX = e.clientX;
+  const clickY = e.clientY;
+  allClicks.push({ x: clickX, y: clickY, round: round + 1, time: Date.now() });
+  
+  // Show green dot where click actually landed
+  const mark = document.createElement('div');
+  const dist = waiting ? Math.sqrt((clickX - targetX)**2 + (clickY - targetY)**2) : 999;
+  mark.className = 'click-mark' + (dist > 60 ? ' terrible' : dist > 30 ? ' bad' : '');
+  mark.style.left = clickX + 'px';
+  mark.style.top = clickY + 'px';
+  document.body.appendChild(mark);
+
+  if (waiting) {
+    const dx = clickX - targetX;
+    const dy = clickY - targetY;
+    
+    drawLine(targetX, targetY, clickX, clickY);
+    
+    data.push({ targetX, targetY, clickX, clickY, dx, dy, dist });
+    log(`#${round+1}: click(${clickX},${clickY}) target(${targetX},${targetY}) offset(${dx>0?'+':''}${dx}, ${dy>0?'+':''}${dy}) dist=${dist.toFixed(0)}px`);
+    
+    waiting = false;
+    round++;
+    setTimeout(showTarget, 600);
+  } else {
+    log(`Extra click at (${clickX}, ${clickY})`);
+  }
+});
+
+// Also log if we get NO clicks (helps debug)
+let lastClickCount = 0;
+setInterval(() => {
+  if (allClicks.length === lastClickCount && round < ROUNDS) {
+    // no new clicks in 5s
+  }
+  lastClickCount = allClicks.length;
+}, 5000);
+
+function showResults() {
+  target.style.display = 'none';
+  
+  const avgDx = Math.round(data.reduce((s, d) => s + d.dx, 0) / data.length);
+  const avgDy = Math.round(data.reduce((s, d) => s + d.dy, 0) / data.length);
+  const avgDist = (data.reduce((s, d) => s + d.dist, 0) / data.length).toFixed(1);
+  const maxDist = Math.max(...data.map(d => d.dist)).toFixed(1);
+  const corrX = -avgDx;
+  const corrY = -avgDy;
+
+  // Store results in title so Vic can read via CDP
+  document.title = `CAL:${corrX},${corrY},${avgDist},${maxDist}|` + data.map(d => `${d.targetX},${d.targetY},${d.clickX},${d.clickY}`).join('|');
+
+  let html = `<h2>📐 Calibration Complete</h2>`;
+  html += `<div>Avg offset: <span class="offset">X=${avgDx>0?'+':''}${avgDx}, Y=${avgDy>0?'+':''}${avgDy}</span></div>`;
+  html += `<div>Avg distance: ${avgDist}px &nbsp; Max: ${maxDist}px</div>`;
+  html += `<br>`;
+  html += `<div>✅ <strong>Correction to apply:</strong></div>`;
+  html += `<div style="font-family:monospace;background:#222;padding:8px;border-radius:6px;margin-top:6px;">OFFSET_X=${corrX} OFFSET_Y=${corrY}</div>`;
+  html += `<br><div style="font-size:13px;color:#aaa;">Per-round:</div>`;
+  html += `<div style="font-size:12px;color:#666;font-family:monospace;">`;
+  data.forEach((d, i) => {
+    html += `#${i+1}: target(${d.targetX},${d.targetY}) click(${d.clickX},${d.clickY}) Δ(${d.dx>0?'+':''}${d.dx},${d.dy>0?'+':''}${d.dy}) ${d.dist.toFixed(0)}px<br>`;
+  });
+  html += `</div>`;
+  html += `<div style="margin-top:12px;font-size:12px;color:#666;">Total clicks received: ${allClicks.length}</div>`;
+
+  html += `<button class="restart-btn" onclick="location.reload()">🔄 Restart Calibration</button>`;
+
+  resultsDiv.innerHTML = html;
+  resultsDiv.style.display = 'block';
+  
+  log(`=== DONE === Correction: OFFSET_X=${corrX} OFFSET_Y=${corrY} (avg dist: ${avgDist}px)`);
+}
+
+// Restart button always visible
+const restartBtn = document.createElement('button');
+restartBtn.textContent = '🔄 Restart';
+restartBtn.style.cssText = 'position:fixed;top:12px;right:12px;z-index:20;background:#333;color:#fff;border:1px solid #555;border-radius:8px;padding:6px 14px;font-size:14px;cursor:pointer;';
+restartBtn.addEventListener('click', () => location.reload());
+document.body.appendChild(restartBtn);
+
+showTarget();
+log(`Page size: ${window.innerWidth}x${window.innerHeight}`);
+log(`Targets: ${positions.map((p,i) => `#${i+1}(${p.x},${p.y})`).join(' ')}`);
+</script>
+</body>
+</html>

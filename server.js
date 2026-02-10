@@ -36,6 +36,8 @@ const CDP_PORT = process.env.CDP_PORT || 9222;
 const PORT = process.env.PORT || 7777;
 const FRAME_INTERVAL = parseInt(process.env.FRAME_INTERVAL) || 500;
 const CLICK_URL = process.env.CLICK_URL || 'http://127.0.0.1:8787';
+const OFFSET_X = parseInt(process.env.OFFSET_X) || 0;
+const OFFSET_Y = parseInt(process.env.OFFSET_Y) || 0;
 const MAC_HOST = process.env.MAC_HOST || 'kennys-macbook-air';
 const SSH_KEY = process.env.SSH_KEY || '/home/jimmy/.ssh/id_ed25519';
 
@@ -43,11 +45,11 @@ const SSH_KEY = process.env.SSH_KEY || '/home/jimmy/.ssh/id_ed25519';
 let cdpClient = null;
 let screenWidth = 0;
 let screenHeight = 0;
-let chromeWindowX = 0;
-let chromeWindowY = 0;
-let chromeWindowW = 1200;
-let chromeWindowH = 900;
-let toolbarHeight = 87;
+let chromeWindowX = parseInt(process.env.CHROME_X) || 0;
+let chromeWindowY = parseInt(process.env.CHROME_Y) || 0;
+let chromeWindowW = parseInt(process.env.CHROME_W) || 1200;
+let chromeWindowH = parseInt(process.env.CHROME_H) || 900;
+let toolbarHeight = parseInt(process.env.TOOLBAR_H) || 87;
 
 // --- Express + WebSocket setup ---
 const app = express();
@@ -71,8 +73,8 @@ function pageToScreen(x, y) {
   const contentH = chromeWindowH - toolbarHeight;
   const propX = x / screenWidth;
   const propY = y / screenHeight;
-  const screenX = Math.round(chromeWindowX + propX * chromeWindowW);
-  const screenY = Math.round(chromeWindowY + toolbarHeight + propY * contentH);
+  const screenX = Math.round(chromeWindowX + propX * chromeWindowW + OFFSET_X);
+  const screenY = Math.round(chromeWindowY + toolbarHeight + propY * contentH + OFFSET_Y);
   return { screenX, screenY };
 }
 
@@ -148,8 +150,14 @@ async function connectCDP() {
 
     // Get Chrome window bounds and calculate toolbar offset
     await getChromeBounds();
-    toolbarHeight = chromeWindowH - screenHeight;
-    console.log(`[MAC] Toolbar: ${toolbarHeight}px`);
+    const calcToolbar = chromeWindowH - screenHeight;
+    // Sanity check — toolbar should be 60-120px
+    if (calcToolbar > 40 && calcToolbar < 150) {
+      toolbarHeight = calcToolbar;
+    } else {
+      toolbarHeight = 87; // safe default for macOS Chrome
+    }
+    console.log(`[MAC] Toolbar: ${toolbarHeight}px (calc=${calcToolbar}, win=${chromeWindowW}x${chromeWindowH}, page=${screenWidth}x${screenHeight})`);
 
     // --- Screenshot stream ---
     const streamLoop = async () => {

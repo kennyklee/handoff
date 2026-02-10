@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, maximum-scale=1.0, viewport-fit=cover">
 <title>Handoff</title>
 <style>
-* { margin: 0; padding: 0; box-sizing: border-box; touch-action: manipulation; }
+* { margin: 0; padding: 0; box-sizing: border-box; touch-action: none; }
 
 body {
   background: #111;
@@ -17,57 +17,43 @@ body {
   flex-direction: column;
 }
 
-/* --- Toolbar --- */
 #toolbar {
   display: flex;
   align-items: center;
-  padding: 8px 12px;
+  padding: 6px 10px;
   background: #1a1a1a;
   border-bottom: 1px solid #333;
   gap: 8px;
   flex-shrink: 0;
 }
-.status {
-  width: 10px; height: 10px;
-  border-radius: 50%;
-  background: #f44;
-  flex-shrink: 0;
-}
+.status { width: 10px; height: 10px; border-radius: 50%; background: #f44; flex-shrink: 0; }
 .status.connected { background: #4f4; }
-.title { font-size: 14px; font-weight: 600; }
-.url {
-  font-size: 12px;
-  color: #888;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  flex: 1;
-}
+.title { font-size: 13px; font-weight: 600; }
+.url { font-size: 11px; color: #888; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.mode-label { font-size: 11px; color: #4fc3f7; font-weight: 600; }
 
-/* --- Viewport --- */
 #viewport {
   flex: 1;
   position: relative;
-  overflow: auto;
-  -webkit-overflow-scrolling: touch;
+  overflow: hidden;
 }
-#screen {
-  display: block;
-  width: 100%;
+#screen-wrap {
+  position: absolute;
+  transform-origin: 0 0;
 }
+#screen { display: block; }
 
-/* --- Input bar --- */
 #input-bar {
   display: flex;
   flex-wrap: wrap;
-  padding: 8px;
-  padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  padding: 6px;
+  padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px));
   background: #1a1a1a;
   border-top: 1px solid #333;
-  gap: 6px;
+  gap: 4px;
   flex-shrink: 0;
 }
-#input-bar .row { display: flex; width: 100%; gap: 6px; }
+#input-bar .row { display: flex; width: 100%; gap: 4px; }
 
 #text-input {
   flex: 1;
@@ -75,29 +61,22 @@ body {
   border: 1px solid #555;
   border-radius: 8px;
   color: #fff;
-  padding: 8px 12px;
+  padding: 6px 10px;
   font-size: 16px;
   outline: none;
 }
-#send-btn {
-  background: #2563eb;
-  border: none;
-  border-radius: 8px;
-  color: #fff;
-  padding: 8px 16px;
-  font-size: 14px;
-  font-weight: 600;
-}
-.key-btn {
+.btn {
   background: #333;
   border: 1px solid #555;
   border-radius: 6px;
   color: #fff;
   padding: 6px 10px;
   font-size: 12px;
+  cursor: pointer;
 }
+.btn.primary { background: #2563eb; border-color: #2563eb; font-weight: 600; }
+.btn.active { background: #4caf50; border-color: #4caf50; }
 
-/* --- Loading --- */
 #loading {
   position: absolute;
   top: 50%; left: 50%;
@@ -114,16 +93,15 @@ body {
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* --- Toast --- */
 .toast {
   position: fixed;
   top: 50px; left: 50%;
   transform: translateX(-50%);
   background: rgba(37,99,235,0.9);
   color: #fff;
-  padding: 8px 16px;
+  padding: 6px 14px;
   border-radius: 8px;
-  font-size: 14px;
+  font-size: 13px;
   z-index: 9999;
   pointer-events: none;
   transition: opacity 0.3s;
@@ -136,6 +114,7 @@ body {
   <div class="status" id="status-dot"></div>
   <div class="title">🤝 Handoff</div>
   <div class="url" id="page-url">Connecting...</div>
+  <div class="mode-label" id="mode-label">TAP</div>
 </div>
 
 <div id="viewport">
@@ -143,34 +122,71 @@ body {
     <div class="spinner"></div>
     <div>Connecting to agent's browser...</div>
   </div>
-  <canvas id="screen" style="display:none"></canvas>
+  <div id="screen-wrap">
+    <canvas id="screen" style="display:none"></canvas>
+  </div>
 </div>
 
 <div id="input-bar">
   <div class="row">
     <input type="text" id="text-input" placeholder="Type here..." autocomplete="off" autocorrect="off" autocapitalize="off">
-    <button id="send-btn">Send</button>
+    <button class="btn primary" id="send-btn">Send</button>
   </div>
   <div class="row">
-    <button class="key-btn" data-key="Enter">⏎ Enter</button>
-    <button class="key-btn" data-key="Tab">⇥ Tab</button>
-    <button class="key-btn" data-key="Backspace">⌫ Del</button>
-    <button class="key-btn" data-key="Escape">Esc</button>
+    <button class="btn" id="mode-btn">🔀 PAN</button>
+    <button class="btn" id="zoom-out">➖</button>
+    <button class="btn" id="zoom-fit">Fit</button>
+    <button class="btn" id="zoom-in">➕</button>
+    <button class="btn" data-key="Enter">⏎</button>
+    <button class="btn" data-key="Tab">⇥</button>
+    <button class="btn" data-key="Backspace">⌫</button>
+    <button class="btn" data-key="Escape">Esc</button>
   </div>
 </div>
 
 <script>
 const screen = document.getElementById('screen');
 const ctx = screen.getContext('2d');
+const screenWrap = document.getElementById('screen-wrap');
+const viewport = document.getElementById('viewport');
 const loading = document.getElementById('loading');
 const statusDot = document.getElementById('status-dot');
 const pageUrl = document.getElementById('page-url');
 const textInput = document.getElementById('text-input');
 const sendBtn = document.getElementById('send-btn');
+const modeBtn = document.getElementById('mode-btn');
+const modeLabel = document.getElementById('mode-label');
 
 let ws, connected = false;
 let pageWidth = 1280, pageHeight = 720;
 const frameImg = new Image();
+
+// --- Mode: 'tap' or 'pan' ---
+let mode = 'tap';
+
+modeBtn.addEventListener('click', () => {
+  mode = mode === 'tap' ? 'pan' : 'tap';
+  modeBtn.textContent = mode === 'tap' ? '🔀 PAN' : '🎯 TAP';
+  modeBtn.classList.toggle('active', mode === 'pan');
+  modeLabel.textContent = mode.toUpperCase();
+});
+
+// --- Zoom & Pan state ---
+let scale = 1;
+let panX = 0, panY = 0;
+
+function applyTransform() {
+  screenWrap.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
+}
+
+function fitToScreen() {
+  const vw = viewport.clientWidth;
+  const vh = viewport.clientHeight;
+  scale = Math.min(vw / pageWidth, vh / pageHeight);
+  panX = 0;
+  panY = 0;
+  applyTransform();
+}
 
 // --- WebSocket ---
 function connect() {
@@ -181,11 +197,6 @@ function connect() {
     connected = true;
     statusDot.classList.add('connected');
     pageUrl.textContent = 'Connected';
-    ws.send(JSON.stringify({
-      type: 'viewport',
-      width: window.innerWidth,
-      height: window.innerHeight - 100,
-    }));
   };
 
   ws.onmessage = (e) => {
@@ -203,7 +214,6 @@ function connect() {
     pageUrl.textContent = 'Reconnecting...';
     setTimeout(connect, 2000);
   };
-
   ws.onerror = () => ws.close();
 }
 
@@ -211,43 +221,94 @@ frameImg.onload = () => {
   screen.width = frameImg.naturalWidth;
   screen.height = frameImg.naturalHeight;
   ctx.drawImage(frameImg, 0, 0);
-  screen.style.display = 'block';
-  loading.style.display = 'none';
+  if (screen.style.display === 'none') {
+    screen.style.display = 'block';
+    loading.style.display = 'none';
+    fitToScreen();
+  }
 };
 
-// --- Coordinate mapping ---
-function getPageCoords(e) {
-  const rect = screen.getBoundingClientRect();
-  const src = e.touches ? (e.touches[0] || e.changedTouches[0]) : e;
-  return {
-    x: Math.round((src.clientX - rect.left) * (pageWidth / rect.width)),
-    y: Math.round((src.clientY - rect.top) * (pageHeight / rect.height)),
-    cx: src.clientX,
-    cy: src.clientY,
-  };
+// --- Coordinate mapping (screen touch → page coords) ---
+function getPageCoords(clientX, clientY) {
+  const rect = screenWrap.getBoundingClientRect();
+  // rect accounts for transform, so we can map directly
+  const x = Math.round((clientX - rect.left) / rect.width * pageWidth);
+  const y = Math.round((clientY - rect.top) / rect.height * pageHeight);
+  return { x: Math.max(0, Math.min(pageWidth, x)), y: Math.max(0, Math.min(pageHeight, y)) };
 }
 
 // --- Touch handling ---
-// Sends mousedown immediately on touch, mouseup on release.
-// Short taps (<300ms) also send a click for compatibility.
 let touch = null;
+let pinchStartDist = 0;
+let pinchStartScale = 1;
+let panStartX = 0, panStartY = 0;
+let panTouchStartX = 0, panTouchStartY = 0;
 
-screen.addEventListener('touchstart', (e) => {
-  if (!connected) return;
+viewport.addEventListener('touchstart', (e) => {
   e.preventDefault();
-  const c = getPageCoords(e);
-  touch = { x: c.x, y: c.y, cx: c.cx, cy: c.cy, t: Date.now() };
+  
+  // Pinch zoom (2 fingers) — works in both modes
+  if (e.touches.length === 2) {
+    const dx = e.touches[0].clientX - e.touches[1].clientX;
+    const dy = e.touches[0].clientY - e.touches[1].clientY;
+    pinchStartDist = Math.sqrt(dx*dx + dy*dy);
+    pinchStartScale = scale;
+    return;
+  }
+  
+  if (e.touches.length !== 1) return;
+  const t = e.touches[0];
+  
+  if (mode === 'pan') {
+    panTouchStartX = t.clientX;
+    panTouchStartY = t.clientY;
+    panStartX = panX;
+    panStartY = panY;
+    return;
+  }
+  
+  // Tap mode — send mousedown
+  if (!connected) return;
+  const c = getPageCoords(t.clientX, t.clientY);
+  touch = { x: c.x, y: c.y, cx: t.clientX, cy: t.clientY, t: Date.now() };
   ws.send(JSON.stringify({ type: 'mousedown', x: c.x, y: c.y }));
-  touch.dot = showDot(c.cx, c.cy, 'rgba(235,99,37,0.7)');
+  touch.dot = showDot(t.clientX, t.clientY, 'rgba(235,99,37,0.7)');
 }, { passive: false });
 
-screen.addEventListener('touchend', (e) => {
-  if (!connected || !touch) return;
+viewport.addEventListener('touchmove', (e) => {
   e.preventDefault();
+  
+  // Pinch zoom
+  if (e.touches.length === 2) {
+    const dx = e.touches[0].clientX - e.touches[1].clientX;
+    const dy = e.touches[0].clientY - e.touches[1].clientY;
+    const dist = Math.sqrt(dx*dx + dy*dy);
+    const newScale = Math.max(0.3, Math.min(5, pinchStartScale * (dist / pinchStartDist)));
+    scale = newScale;
+    applyTransform();
+    return;
+  }
+  
+  if (e.touches.length !== 1) return;
+  const t = e.touches[0];
+  
+  if (mode === 'pan') {
+    panX = panStartX + (t.clientX - panTouchStartX);
+    panY = panStartY + (t.clientY - panTouchStartY);
+    applyTransform();
+  }
+}, { passive: false });
+
+viewport.addEventListener('touchend', (e) => {
+  e.preventDefault();
+  
+  if (mode === 'pan') return;
+  if (!connected || !touch) return;
+  
   const dur = Date.now() - touch.t;
-  // Use original DOWN coords (prevents drift)
   ws.send(JSON.stringify({ type: 'mouseup', x: touch.x, y: touch.y }));
   if (touch.dot) touch.dot.remove();
+  
   if (dur < 300) {
     ws.send(JSON.stringify({ type: 'click', x: touch.x, y: touch.y }));
     toast(`Tap (${dur}ms)`);
@@ -257,41 +318,48 @@ screen.addEventListener('touchend', (e) => {
   touch = null;
 }, { passive: false });
 
-screen.addEventListener('touchcancel', () => {
-  // Ignore cancel — keeps hold alive through frame updates
+viewport.addEventListener('touchcancel', (e) => {
+  e.preventDefault();
 }, { passive: false });
 
 // Desktop fallback
-screen.addEventListener('click', (e) => {
-  if (!connected || e.sourceCapabilities?.firesTouchEvents) return;
-  const c = getPageCoords(e);
+viewport.addEventListener('click', (e) => {
+  if (!connected || mode === 'pan' || e.sourceCapabilities?.firesTouchEvents) return;
+  const c = getPageCoords(e.clientX, e.clientY);
   ws.send(JSON.stringify({ type: 'click', x: c.x, y: c.y }));
   toast(`Click (${c.x}, ${c.y})`);
-  const dot = showDot(c.cx, c.cy);
-  setTimeout(() => dot.remove(), 300);
 });
 
 // --- Text input ---
 sendBtn.addEventListener('click', () => {
   if (!connected || !textInput.value) return;
-  const text = textInput.value;
-  ws.send(JSON.stringify({ type: 'type', text }));
+  ws.send(JSON.stringify({ type: 'type', text: textInput.value }));
+  toast(`Sent: "${textInput.value}"`);
   textInput.value = '';
-  toast(`Sent: "${text}"`);
 });
-
 textInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') { e.preventDefault(); sendBtn.click(); }
 });
 
 // Key buttons
-document.querySelectorAll('.key-btn').forEach(btn => {
+document.querySelectorAll('[data-key]').forEach(btn => {
   btn.addEventListener('click', () => {
     if (!connected) return;
     ws.send(JSON.stringify({ type: 'key', key: btn.dataset.key }));
     toast(`Key: ${btn.dataset.key}`);
   });
 });
+
+// --- Zoom buttons ---
+document.getElementById('zoom-in').addEventListener('click', () => {
+  scale = Math.min(5, scale * 1.5);
+  applyTransform();
+});
+document.getElementById('zoom-out').addEventListener('click', () => {
+  scale = Math.max(0.3, scale / 1.5);
+  applyTransform();
+});
+document.getElementById('zoom-fit').addEventListener('click', fitToScreen);
 
 // --- Helpers ---
 function showDot(cx, cy, color = 'rgba(37,99,235,0.6)') {
